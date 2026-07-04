@@ -1,0 +1,41 @@
+server:
+  servlet:
+    context-path: /
+
+spring:
+  datasource:
+    url: jdbc:h2:mem:auth_test;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE;CASE_INSENSITIVE_IDENTIFIERS=TRUE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        type:
+          preferred_uuid_jdbc_type: CHAR
+  flyway:
+    enabled: true
+
+auth:
+  jwt:
+    issuer: arivoli-academy
+    secret: test-secret-key-must-be-at-least-256-bits-long-for-hmac-sha256
+    access-token-minutes: 30
+    refresh-token-days: 7
+
+maan:
+  security:
+    enabled: true
+    jwt:
+      issuer: arivoli-academy
+      secret: ${auth.jwt.secret}
+    public-endpoints:
+      - /actuator/health
+      - /actuator/info
+      - /v1/signup
+      - /v1/signin
+      - /v1/refresh
+      - /v1/setup-required
+      - /v1/setup-superadmin
