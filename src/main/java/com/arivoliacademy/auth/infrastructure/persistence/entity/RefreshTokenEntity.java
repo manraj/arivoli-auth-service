@@ -43,6 +43,6 @@ public class RefreshTokenEntity {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
-    @Column(name = "created_date", nullable = false)
-    private Instant createdDate;
+    @Column(name = "created_at", nullable = false)
+    private Instant createdAt;
 }

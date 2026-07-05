@@ -9,6 +9,9 @@ spring:
     name: arivoli-auth-service
   profiles:
     default: local
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   lifecycle:
     timeout-per-shutdown-phase: 30s
   datasource:

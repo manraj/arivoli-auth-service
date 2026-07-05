@@ -69,16 +69,16 @@ public class AuthUserEntity {
     private String createdBy;
 
     @CreatedDate
-    @Column(name = "created_date", nullable = false, updatable = false)
-    private Instant createdDate;
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
 
     @LastModifiedBy
-    @Column(name = "modified_by", length = 100)
-    private String modifiedBy;
+    @Column(name = "updated_by", length = 100)
+    private String updatedBy;
 
     @LastModifiedDate
-    @Column(name = "modified_date")
-    private Instant modifiedDate;
+    @Column(name = "updated_at")
+    private Instant updatedAt;
 
     @Version
     private Long version;

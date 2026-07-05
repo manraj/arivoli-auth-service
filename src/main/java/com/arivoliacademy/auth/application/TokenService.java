@@ -63,7 +63,7 @@ public class TokenService {
                 .tokenHash(hashToken(rawToken))
                 .expiresAt(Instant.now().plusSeconds(properties.getRefreshTokenDays() * 24 * 60 * 60))
                 .revoked(false)
-                .createdDate(Instant.now())
+                .createdAt(Instant.now())
                 .build();
         refreshTokenRepository.save(refreshToken);
         return rawToken;

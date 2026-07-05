@@ -5,7 +5,7 @@ CREATE TABLE refresh_tokens (
     expires_at TIMESTAMP(6) NOT NULL,
     revoked BOOLEAN NOT NULL DEFAULT FALSE,
     revoked_at TIMESTAMP(6) NULL,
-    created_date TIMESTAMP(6) NOT NULL,
+    created_at TIMESTAMP(6) NOT NULL,
     CONSTRAINT uk_refresh_tokens_token_hash UNIQUE (token_hash),
     CONSTRAINT fk_refresh_tokens_user FOREIGN KEY (user_id) REFERENCES auth_users (id)
 );

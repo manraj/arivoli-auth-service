@@ -57,7 +57,8 @@ public class AuthService {
 
     @Transactional
     public AuthTokenResponse signin(SigninRequest request) {
-        AuthUserEntity user = authUserRepository.findByUsernameOrEmail(request.usernameOrEmail().trim())
+        String loginIdentifier = normalizeLoginIdentifier(request.usernameOrEmail());
+        AuthUserEntity user = authUserRepository.findByUsernameOrEmail(loginIdentifier)
                 .orElseThrow(() -> new UnauthorizedException("Invalid username/email or password"));
 
         validateActiveUser(user);
@@ -149,6 +150,14 @@ public class AuthService {
         if (user.getStatus() != AuthUserStatus.ACTIVE) {
             throw new BadRequestException("User account is not active");
         }
+    }
+
+    private String normalizeLoginIdentifier(String usernameOrEmail) {
+        String trimmed = usernameOrEmail.trim();
+        if (trimmed.contains("@")) {
+            return trimmed.toLowerCase();
+        }
+        return trimmed;
     }
 
     private AuthenticatedUserResponse toUserResponse(AuthUserEntity user) {

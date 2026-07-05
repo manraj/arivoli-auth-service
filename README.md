@@ -24,13 +24,6 @@ It does **not** store detailed user profiles or business-specific user data. Tha
 - Lombok + MapStruct
 - Spring Security + Maan frameworks
 
-## Framework Dependencies
-
-- `arivoli-maan-core` — API models and exceptions
-- `arivoli-maan-web` — standard API responses and filters
-- `arivoli-maan-data` — repository standards
-- `arivoli-maan-security` — JWT validation and current user context
-
 ## API Endpoints
 
 Base URL (local): **http://localhost:8081/api/auth**
@@ -49,23 +42,53 @@ Full URLs follow the pattern `/api/auth/v1/{endpoint}` (e.g. `POST /api/auth/v1/
 
 Swagger UI (local profile): **http://localhost:8081/api/auth/swagger-ui.html**
 
+## Environment & Secrets
+
+Each runtime environment uses **its own DB username and password**. Do not reuse credentials across local, docker, and cloud.
+
+| Environment | Profile | DB user (example) | Secrets file | Committed |
+|-------------|---------|-------------------|--------------|-----------|
+| Native local | `local` | `arivoli_auth_local` | `env/env.local.dev` | Template only (`env.local.example`) |
+| Docker | `docker` | `arivoli_auth_docker` | `env/env.docker.dev` | Template only (`env.docker.example`) |
+| Cloud (GCP) | `gcp` | `arivoli_auth_app` | Secret Manager for `DB_PASSWORD` | Template only (`env.gcp.example`) |
+
+Files with real passwords (`env.local.dev`, `env.docker.dev`, stage YAML with secrets) are **gitignored** and shared manually between developers.
+
+Optional machine-global fallback (also gitignored):
+
+- Linux/macOS: `/usr/local/arivoli/auth-service.local.properties`
+- Windows: `C:\ProgramData\Arivoli\auth-service.local.properties`
+
+Override with `ARIVOLI_SECRETS_FILE` if needed.
+
 ## Local Run
 
 ### Prerequisites
 
 - Java 21
-- MySQL 8+
+- MySQL 8+ with user `arivoli_auth_local` (or adjust in your dev file)
 
-### Environment setup
+### Setup (one time)
 
-Copy `env/env.local.example` to `env/env.local.dev` and adjust values.
+```bash
+cp env/env.local.example env/env.local.dev
+# Edit env/env.local.dev with your local DB password and JWT secret
+```
 
-PowerShell:
+### Run
+
+Gradle `bootRun` loads `env/env.local.dev` into the process environment automatically (same effect as the PowerShell env load used by academy-user-service). Values already set in your shell are not overridden.
+
+```bash
+./gradlew bootRun
+```
+
+Optional PowerShell manual load (same as academy-user-service):
 
 ```powershell
-Get-Content env/env.local.dev | ForEach-Object {
-  if ($_ -match '^\s*([^#=]+)=(.*)$') {
-    [Environment]::SetEnvironmentVariable($matches[1].Trim(), $matches[2].Trim(), 'Process')
+Get-Content env\env.local.dev | ForEach-Object {
+  if ($_ -match '^\s*(?!#)([^=]+)=(.*)$') {
+    Set-Item -Path "env:$($matches[1].Trim())" -Value $matches[2].Trim()
   }
 }
 ./gradlew bootRun
@@ -81,11 +104,29 @@ Build from the repository root (includes Maan framework composite builds):
 docker build -f api-services/arivoli-auth-service/Dockerfile .
 ```
 
-Run with env file:
+Setup:
 
 ```bash
-docker run --env-file api-services/arivoli-auth-service/env/env.docker.dev -p 8081:8081 <image-id>
+cp env/env.docker.example env/env.docker.dev
+# Edit env/env.docker.dev with docker-specific credentials
 ```
+
+Run:
+
+```bash
+docker run --env-file env/env.docker.dev -p 8081:8081 <image-id>
+```
+
+Use `DB_HOST=host.docker.internal` in `env/env.docker.dev` to reach MySQL on the host.
+
+## Cloud (GCP)
+
+1. Create MySQL user `arivoli_auth_app` with cloud-only password
+2. Store `DB_PASSWORD` in Secret Manager
+3. Copy `env/env.gcp.example` → `env/env.gcp.<stage>.yaml` (gitignored)
+4. Deploy with `--set-secrets=DB_PASSWORD=arivoli-auth-db-password:latest`
+
+Do **not** put `DB_PASSWORD` in committed YAML files.
 
 ## Profiles
 
@@ -102,14 +143,15 @@ docker run --env-file api-services/arivoli-auth-service/env/env.docker.dev -p 80
 | Variable | Description |
 |----------|-------------|
 | `SPRING_PROFILES_ACTIVE` | Active Spring profile |
+| `ARIVOLI_SECRETS_FILE` | Optional override for machine-global secrets path |
 | `PORT` | Server port (default `8081`) |
 | `APP_ENV` | Environment label for info endpoint |
 | `DB_HOST` | MySQL host |
 | `DB_PORT` | MySQL port |
-| `DB_NAME` | Database name (default `arivoli_auth`) |
-| `DB_USERNAME` | Database username |
-| `DB_PASSWORD` | Database password |
-| `AUTH_JWT_SECRET` | HMAC JWT secret |
+| `DB_NAME` | Database name (default `arivoli_auth_db`) |
+| `DB_USERNAME` | Database username (per environment) |
+| `DB_PASSWORD` | Database password (per environment) |
+| `AUTH_JWT_SECRET` | HMAC JWT secret (per environment) |
 | `AUTH_JWT_ACCESS_TOKEN_MINUTES` | Access token lifetime |
 | `AUTH_JWT_REFRESH_TOKEN_DAYS` | Refresh token lifetime |
 | `APP_CORS_ALLOWED_ORIGINS` | Allowed CORS origins |
@@ -120,7 +162,23 @@ docker run --env-file api-services/arivoli-auth-service/env/env.docker.dev -p 80
 ./gradlew clean build
 ```
 
-Tests use in-memory H2 with Flyway migrations.
+Tests use in-memory H2 with Flyway migrations (no secrets file required).
+
+### Upgrading an existing local database
+
+If your database was created before the audit column rename, run this once on MySQL:
+
+```sql
+ALTER TABLE auth_users
+    RENAME COLUMN created_date TO created_at,
+    RENAME COLUMN modified_by TO updated_by,
+    RENAME COLUMN modified_date TO updated_at;
+DROP INDEX idx_auth_users_created_date ON auth_users;
+CREATE INDEX idx_auth_users_created_at ON auth_users (created_at);
+ALTER TABLE refresh_tokens RENAME COLUMN created_date TO created_at;
+```
+
+Or recreate the database as `arivoli_auth_db` and let Flyway run from scratch.
 
 ## License
 

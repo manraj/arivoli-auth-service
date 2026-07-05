@@ -57,3 +57,35 @@ springBoot {
 tasks.named('test') {
     useJUnitPlatform()
 }
+
+def machineLocalSecretsFile = System.getProperty('os.name').toLowerCase().contains('windows')
+        ? 'C:/ProgramData/Arivoli/auth-service.local.properties'
+        : '/usr/local/arivoli/auth-service.local.properties'
+
+bootRun {
+    def loadEnvFile = { File envFile ->
+        if (!envFile.exists()) {
+            return
+        }
+        envFile.eachLine { line ->
+            def trimmed = line.trim()
+            if (trimmed.isEmpty() || trimmed.startsWith('#')) {
+                return
+            }
+            def separatorIndex = trimmed.indexOf('=')
+            if (separatorIndex > 0) {
+                def key = trimmed.substring(0, separatorIndex).trim()
+                def value = trimmed.substring(separatorIndex + 1).trim()
+                if (System.getenv(key) == null) {
+                    environment key, value
+                }
+            }
+        }
+    }
+
+    environment 'SPRING_PROFILES_ACTIVE', System.getenv('SPRING_PROFILES_ACTIVE') ?: 'local'
+    if (!System.getenv('ARIVOLI_SECRETS_FILE')) {
+        environment 'ARIVOLI_SECRETS_FILE', machineLocalSecretsFile
+    }
+    loadEnvFile(file('env/env.local.dev'))
+}
