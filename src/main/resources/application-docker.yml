@@ -1,9 +1,13 @@
 spring:
   config:
+    activate:
+      on-profile: docker
     import:
       - optional:file:${ARIVOLI_SECRETS_FILE:/usr/local/arivoli/auth-service.docker.properties}
   datasource:
     url: jdbc:mysql://${DB_HOST:host.docker.internal}:${DB_PORT:3306}/${DB_NAME:arivoli_auth_db}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
   flyway:
     url: jdbc:mysql://${DB_HOST:host.docker.internal}:${DB_PORT:3306}/${DB_NAME:arivoli_auth_db}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
     user: ${DB_USERNAME}
@@ -27,7 +31,7 @@ springdoc:
 
 app:
   cors:
-    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:3001,http://localhost:8080,http://localhost:8081,http://localhost:8500}
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:3001,http://localhost:8080}
 
 management:
   endpoint:

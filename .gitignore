@@ -15,10 +15,6 @@ build/
 .env.*
 env/env.local.dev
 env/env.docker.dev
-env/env.gcp.dev.yaml
-env/env.gcp.qa.yaml
-env/env.gcp.uat.yaml
-env/env.gcp.prod.yaml
 env/secrets.local.properties
 env/secrets.docker.properties
 *.log

@@ -1,6 +1,1 @@
 rootProject.name = 'arivoli-auth-service'
-
-includeBuild('../../frameworks/arivoli-maan-core')
-includeBuild('../../frameworks/arivoli-maan-web')
-includeBuild('../../frameworks/arivoli-maan-data')
-includeBuild('../../frameworks/arivoli-maan-security')

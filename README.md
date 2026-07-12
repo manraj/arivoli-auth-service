@@ -26,7 +26,7 @@ It does **not** store detailed user profiles or business-specific user data. Tha
 
 ## API Endpoints
 
-Base URL (local): **http://localhost:8081/api/auth**
+Base URL (local): **http://localhost:8082/api/auth**
 
 | Method | Path | Access |
 |--------|------|--------|
@@ -40,7 +40,7 @@ Base URL (local): **http://localhost:8081/api/auth**
 
 Full URLs follow the pattern `/api/auth/v1/{endpoint}` (e.g. `POST /api/auth/v1/signin`).
 
-Swagger UI (local profile): **http://localhost:8081/api/auth/swagger-ui.html**
+Swagger UI (local profile): **http://localhost:8082/api/auth/swagger-ui.html**
 
 ## Environment & Secrets
 
@@ -94,14 +94,14 @@ Get-Content env\env.local.dev | ForEach-Object {
 ./gradlew bootRun
 ```
 
-Service starts on **http://localhost:8081/api/auth**
+Service starts on **http://localhost:8082/api/auth**
 
 ## Docker
 
-Build from the repository root (includes Maan framework composite builds):
+Build from this service repository root (Maan libs resolve from Maven Central — same pattern as academy-user-service):
 
 ```bash
-docker build -f api-services/arivoli-auth-service/Dockerfile .
+docker build -t arivoli-auth-service .
 ```
 
 Setup:
@@ -114,8 +114,21 @@ cp env/env.docker.example env/env.docker.dev
 Run:
 
 ```bash
-docker run --env-file env/env.docker.dev -p 8081:8081 <image-id>
+docker run --rm --env-file env/env.docker.dev -p 8082:8082 --add-host=host.docker.internal:host-gateway arivoli-auth-service
 ```
+
+Or start the full stack (auth + user + orchestration) from the orchestration repo:
+
+```bash
+cd ../arivoli-orchestration-service
+docker compose up --build
+```
+
+## Cloud Run (GCP)
+
+See **[deploy/GCP.md](deploy/GCP.md)** for the full runbook (same pattern as `academy-user-service`).
+
+Summary: port **8082**, image `…/arivoli-services/arivoli-auth-service`, secrets `academy-db-password` + `arivoli-jwt-secret` (same DB credentials as academy-user-service), env file `env/env.gcp.<stage>.yaml`.
 
 Use `DB_HOST=host.docker.internal` in `env/env.docker.dev` to reach MySQL on the host.
 
@@ -144,7 +157,7 @@ Do **not** put `DB_PASSWORD` in committed YAML files.
 |----------|-------------|
 | `SPRING_PROFILES_ACTIVE` | Active Spring profile |
 | `ARIVOLI_SECRETS_FILE` | Optional override for machine-global secrets path |
-| `PORT` | Server port (default `8081`) |
+| `PORT` | Server port (default `8082`) |
 | `APP_ENV` | Environment label for info endpoint |
 | `DB_HOST` | MySQL host |
 | `DB_PORT` | MySQL port |

@@ -1,20 +1,19 @@
-# Build from repository root:
-#   docker build -f api-services/arivoli-auth-service/Dockerfile .
-
+# Build stage — build from this repository root (self-contained).
+# Local frameworks under ../../frameworks are optional; Docker uses Maven Central.
 FROM eclipse-temurin:21-jdk-alpine AS build
 
-WORKDIR /build
+WORKDIR /app
 
-COPY frameworks/arivoli-maan-core /build/frameworks/arivoli-maan-core
-COPY frameworks/arivoli-maan-web /build/frameworks/arivoli-maan-web
-COPY frameworks/arivoli-maan-data /build/frameworks/arivoli-maan-data
-COPY frameworks/arivoli-maan-security /build/frameworks/arivoli-maan-security
-COPY api-services/arivoli-auth-service /build/api-services/arivoli-auth-service
+COPY gradlew .
+COPY gradle gradle
+COPY build.gradle settings.gradle ./
+COPY src src
 
-WORKDIR /build/api-services/arivoli-auth-service
+RUN java -Dorg.gradle.appname=gradlew \
+    -classpath gradle/wrapper/gradle-wrapper.jar \
+    org.gradle.wrapper.GradleWrapperMain bootJar -x test --no-daemon
 
-RUN java -Dorg.gradle.appname=gradlew -classpath gradle/wrapper/gradle-wrapper.jar org.gradle.wrapper.GradleWrapperMain bootJar -x test --no-daemon
-
+# Runtime stage
 FROM eclipse-temurin:21-jre-alpine
 
 WORKDIR /app
@@ -22,9 +21,9 @@ WORKDIR /app
 RUN addgroup -S spring && adduser -S spring -G spring
 USER spring:spring
 
-COPY --from=build /build/api-services/arivoli-auth-service/build/libs/*.jar app.jar
+COPY --from=build /app/build/libs/*.jar app.jar
 
-EXPOSE 8081
+EXPOSE 8082
 
 ENTRYPOINT ["java", \
   "-XX:+UseContainerSupport", \

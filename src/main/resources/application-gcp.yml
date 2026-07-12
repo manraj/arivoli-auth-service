@@ -20,6 +20,10 @@ spring:
       hibernate:
         format_sql: false
 
+app:
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:https://arivoliacademy.com}
+
 logging:
   level:
     root: INFO
