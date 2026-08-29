@@ -11,6 +11,6 @@ public class AuthJwtProperties {
 
     private String issuer = "arivoli-academy";
     private String secret;
-    private long accessTokenMinutes = 30;
+    private long accessTokenMinutes = 120;
     private long refreshTokenDays = 7;
 }

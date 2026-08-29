@@ -2,6 +2,13 @@
 
 Central authentication service for Arivoli Academy and future personal products.
 
+| | |
+|---|---|
+| **Port** | `8082` |
+| **Context path** | `/api/auth` |
+| **Health** | `GET /api/auth/actuator/health` |
+| **Swagger (local/h2)** | `http://localhost:8082/api/auth/swagger-ui.html` |
+
 ## Purpose
 
 This service owns **authentication and identity** only:
@@ -15,16 +22,13 @@ This service owns **authentication and identity** only:
 
 It does **not** store detailed user profiles or business-specific user data. That belongs in **arivoli-user-service**.
 
-## Tech Stack
+## Tech stack
 
-- Java 21
-- Spring Boot 3.4
-- MySQL + Flyway
-- Spring Data JPA
-- Lombok + MapStruct
-- Spring Security + Maan frameworks
+- Java 21, Spring Boot 3.4
+- PostgreSQL + Flyway (H2 in-memory for zero-setup dev)
+- Spring Data JPA, Lombok, MapStruct, Maan frameworks
 
-## API Endpoints
+## API endpoints
 
 Base URL (local): **http://localhost:8082/api/auth**
 
@@ -38,160 +42,208 @@ Base URL (local): **http://localhost:8082/api/auth**
 | GET | `/v1/setup-required` | Public |
 | POST | `/v1/setup-superadmin` | Public (only when no users exist) |
 
-Full URLs follow the pattern `/api/auth/v1/{endpoint}` (e.g. `POST /api/auth/v1/signin`).
+---
 
-Swagger UI (local profile): **http://localhost:8082/api/auth/swagger-ui.html**
-
-## Environment & Secrets
-
-Each runtime environment uses **its own DB username and password**. Do not reuse credentials across local, docker, and cloud.
-
-| Environment | Profile | DB user (example) | Secrets file | Committed |
-|-------------|---------|-------------------|--------------|-----------|
-| Native local | `local` | `arivoli_auth_local` | `env/env.local.dev` | Template only (`env.local.example`) |
-| Docker | `docker` | `arivoli_auth_docker` | `env/env.docker.dev` | Template only (`env.docker.example`) |
-| Cloud (GCP) | `gcp` | `arivoli_auth_app` | Secret Manager for `DB_PASSWORD` | Template only (`env.gcp.example`) |
-
-Files with real passwords (`env.local.dev`, `env.docker.dev`, stage YAML with secrets) are **gitignored** and shared manually between developers.
-
-Optional machine-global fallback (also gitignored):
-
-- Linux/macOS: `/usr/local/arivoli/auth-service.local.properties`
-- Windows: `C:\ProgramData\Arivoli\auth-service.local.properties`
-
-Override with `ARIVOLI_SECRETS_FILE` if needed.
-
-## Local Run
+## Local development
 
 ### Prerequisites
 
 - Java 21
-- MySQL 8+ with user `arivoli_auth_local` (or adjust in your dev file)
+- Optional: Docker (for shared PostgreSQL via orchestration repo)
 
-### Setup (one time)
+### Profiles
 
-```bash
-cp env/env.local.example env/env.local.dev
-# Edit env/env.local.dev with your local DB password and JWT secret
-```
+| Profile | Database | When to use |
+|---------|----------|-------------|
+| **`h2`** (default) | In-memory H2 (PostgreSQL mode) | Quick smoke tests — no DB install |
+| **`local`** | PostgreSQL on `localhost:5432` | Full local stack with user/ecommerce/orchestration |
+| **`docker`** | PostgreSQL in Docker network | Container / Compose runs |
+| **`gcp`** | Cloud SQL PostgreSQL | Cloud Run |
 
-### Run
+### Option A — H2 (fastest)
 
-Gradle `bootRun` loads `env/env.local.dev` into the process environment automatically (same effect as the PowerShell env load used by academy-user-service). Values already set in your shell are not overridden.
+No database setup. Gradle loads `env/env.h2.dev` automatically.
 
 ```bash
 ./gradlew bootRun
 ```
 
-Optional PowerShell manual load (same as academy-user-service):
+Windows: `gradlew.bat bootRun`
 
-```powershell
-Get-Content env\env.local.dev | ForEach-Object {
-  if ($_ -match '^\s*(?!#)([^=]+)=(.*)$') {
-    Set-Item -Path "env:$($matches[1].Trim())" -Value $matches[2].Trim()
-  }
-}
-./gradlew bootRun
-```
-
-Service starts on **http://localhost:8082/api/auth**
-
-## Docker
-
-Build from this service repository root (Maan libs resolve from Maven Central — same pattern as academy-user-service):
+Verify:
 
 ```bash
-docker build -t arivoli-auth-service .
+curl http://localhost:8082/api/auth/actuator/health
+curl http://localhost:8082/api/auth/v1/setup-required
 ```
 
-Setup:
+### Option B — PostgreSQL (recommended for integration)
 
-```bash
-cp env/env.docker.example env/env.docker.dev
-# Edit env/env.docker.dev with docker-specific credentials
-```
-
-Run:
-
-```bash
-docker run --rm --env-file env/env.docker.dev -p 8082:8082 --add-host=host.docker.internal:host-gateway arivoli-auth-service
-```
-
-Or start the full stack (auth + user + orchestration) from the orchestration repo:
+**1. Start shared Postgres** (creates `arivoli_auth_db`, `arivoli_user_db`, `arivoli_ecommerce_db`):
 
 ```bash
 cd ../arivoli-orchestration-service
+docker compose -f docker-compose.postgres.yml up -d
+```
+
+**2. Configure env** (one time):
+
+```bash
+cp env/env.local.example env/env.local.dev
+```
+
+Set in `env/env.local.dev`:
+
+```properties
+SPRING_PROFILES_ACTIVE=local
+DB_HOST=localhost
+DB_PORT=5432
+DB_NAME=arivoli_auth_db
+DB_USERNAME=postgres
+DB_PASSWORD=postgres
+AUTH_JWT_SECRET=<same-secret-used-by-user-orchestration-ecommerce>
+```
+
+**3. Run:**
+
+```bash
+./gradlew bootRun
+```
+
+Gradle loads `env/env.h2.dev` first, then `env/env.local.dev` (later values override).
+
+### Full local stack startup order
+
+When running all backends + orchestration on the host:
+
+| Step | Service | Port | Command |
+|------|---------|------|---------|
+| 1 | PostgreSQL | 5432 | `docker compose -f docker-compose.postgres.yml up -d` (orchestration repo) |
+| 2 | **Auth** (this) | 8082 | `./gradlew bootRun` |
+| 3 | User | 8083 | `./gradlew bootRun` |
+| 4 | Ecommerce | 8084 | `./gradlew bootRun` |
+| 5 | Orchestration | 8500 | `./gradlew bootRun` |
+| 6 | UI (optional) | 5173 | `npm run dev` in `sri-raja-super-mart-ui` |
+
+Use the **same** JWT secret everywhere: `AUTH_JWT_SECRET` here; `JWT_SECRET` in user, ecommerce, and orchestration.
+
+---
+
+## Environment configuration
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `SPRING_PROFILES_ACTIVE` | Active profile | `h2` |
+| `PORT` | Server port | `8082` |
+| `DB_HOST` | PostgreSQL host | `localhost` |
+| `DB_PORT` | PostgreSQL port | `5432` |
+| `DB_NAME` | Database name | `arivoli_auth_db` |
+| `DB_USERNAME` | DB user | `postgres` (local) |
+| `DB_PASSWORD` | DB password | per environment |
+| `AUTH_JWT_SECRET` | HMAC JWT signing secret | required |
+| `AUTH_JWT_ACCESS_TOKEN_MINUTES` | Access token TTL | `120` (2 hours) |
+| `AUTH_JWT_REFRESH_TOKEN_DAYS` | Refresh token TTL | `7` |
+| `APP_CORS_ALLOWED_ORIGINS` | CORS origins | profile-specific |
+| `ARIVOLI_SECRETS_FILE` | Optional machine-global secrets path | — |
+
+Committed templates: `env/env.h2.dev`, `env/env.local.example`, `env/env.docker.example`, `env/env.gcp.example`  
+Gitignored dev files: `env/env.local.dev`, `env/env.docker.dev`, `env/env.gcp.*.yaml`
+
+---
+
+## Docker
+
+**Single container** (Postgres on host):
+
+```bash
+docker build -t arivoli-auth-service .
+cp env/env.docker.example env/env.docker.dev
+docker run --rm --env-file env/env.docker.dev -p 8082:8082 \
+  --add-host=host.docker.internal:host-gateway arivoli-auth-service
+```
+
+**Full stack** (Postgres + auth + user + orchestration):
+
+```bash
+cd ../arivoli-orchestration-service
+cp env/env.docker.example env/env.docker.dev
+cp ../arivoli-auth-service/env/env.docker.example ../arivoli-auth-service/env/env.docker.dev
+cp ../arivoli-user-service/env/env.docker.example ../arivoli-user-service/env/env.docker.dev
 docker compose up --build
 ```
 
-## Cloud Run (GCP)
+Compose sets `DB_HOST=postgres` for auth/user automatically.
 
-See **[deploy/GCP.md](deploy/GCP.md)** for the full runbook (same pattern as `academy-user-service`).
+---
 
-Summary: port **8082**, image `…/arivoli-services/arivoli-auth-service`, secrets `academy-db-password` + `arivoli-jwt-secret` (same DB credentials as academy-user-service), env file `env/env.gcp.<stage>.yaml`.
-
-Use `DB_HOST=host.docker.internal` in `env/env.docker.dev` to reach MySQL on the host.
-
-## Cloud (GCP)
-
-1. Create MySQL user `arivoli_auth_app` with cloud-only password
-2. Store `DB_PASSWORD` in Secret Manager
-3. Copy `env/env.gcp.example` → `env/env.gcp.<stage>.yaml` (gitignored)
-4. Deploy with `--set-secrets=DB_PASSWORD=arivoli-auth-db-password:latest`
-
-Do **not** put `DB_PASSWORD` in committed YAML files.
-
-## Profiles
-
-| Profile | Use case |
-|---------|----------|
-| `local` | Local development (default) |
-| `docker` | Docker Desktop / container runtime |
-| `gcp` | Google Cloud SQL |
-| `aws` | AWS RDS |
-| `azure` | Azure Database for MySQL |
-
-## Environment Variables
-
-| Variable | Description |
-|----------|-------------|
-| `SPRING_PROFILES_ACTIVE` | Active Spring profile |
-| `ARIVOLI_SECRETS_FILE` | Optional override for machine-global secrets path |
-| `PORT` | Server port (default `8082`) |
-| `APP_ENV` | Environment label for info endpoint |
-| `DB_HOST` | MySQL host |
-| `DB_PORT` | MySQL port |
-| `DB_NAME` | Database name (default `arivoli_auth_db`) |
-| `DB_USERNAME` | Database username (per environment) |
-| `DB_PASSWORD` | Database password (per environment) |
-| `AUTH_JWT_SECRET` | HMAC JWT secret (per environment) |
-| `AUTH_JWT_ACCESS_TOKEN_MINUTES` | Access token lifetime |
-| `AUTH_JWT_REFRESH_TOKEN_DAYS` | Refresh token lifetime |
-| `APP_CORS_ALLOWED_ORIGINS` | Allowed CORS origins |
-
-## Build & Test
+## Build & test
 
 ```bash
 ./gradlew clean build
 ```
 
-Tests use in-memory H2 with Flyway migrations (no secrets file required).
+Tests use in-memory H2 (PostgreSQL mode) with Flyway — no external DB required.
 
-### Upgrading an existing local database
+---
 
-If your database was created before the audit column rename, run this once on MySQL:
+## Deployment
 
-```sql
-ALTER TABLE auth_users
-    RENAME COLUMN created_date TO created_at,
-    RENAME COLUMN modified_by TO updated_by,
-    RENAME COLUMN modified_date TO updated_at;
-DROP INDEX idx_auth_users_created_date ON auth_users;
-CREATE INDEX idx_auth_users_created_at ON auth_users (created_at);
-ALTER TABLE refresh_tokens RENAME COLUMN created_date TO created_at;
+### GCP Cloud Run (summary)
+
+Full runbook: **[deploy/GCP.md](deploy/GCP.md)**
+
+| Item | Value |
+|------|-------|
+| Port | `8082` |
+| Profile | `gcp` |
+| Database | Cloud SQL PostgreSQL — `arivoli_auth_db` |
+| Image | `asia-south1-docker.pkg.dev/arivoli-academy/arivoli-services/arivoli-auth-service` |
+| Secrets | `DB_PASSWORD=academy-db-password:latest`, `AUTH_JWT_SECRET=arivoli-jwt-secret:latest` |
+| Env file | `env/env.gcp.<stage>.yaml` (no passwords in git) |
+
+**Quick deploy:**
+
+```bash
+gcloud auth configure-docker asia-south1-docker.pkg.dev
+
+docker build -t asia-south1-docker.pkg.dev/arivoli-academy/arivoli-services/arivoli-auth-service:latest .
+docker push asia-south1-docker.pkg.dev/arivoli-academy/arivoli-services/arivoli-auth-service:latest
+
+gcloud run deploy arivoli-auth-service \
+  --project=arivoli-academy \
+  --region=asia-south1 \
+  --image=asia-south1-docker.pkg.dev/arivoli-academy/arivoli-services/arivoli-auth-service:latest \
+  --add-cloudsql-instances=arivoli-academy:asia-south1:arivoli-academy-db \
+  --env-vars-file=env/env.gcp.prod.yaml \
+  --set-secrets=DB_PASSWORD=academy-db-password:latest,AUTH_JWT_SECRET=arivoli-jwt-secret:latest \
+  --allow-unauthenticated \
+  --port=8082
 ```
 
-Or recreate the database as `arivoli_auth_db` and let Flyway run from scratch.
+Capture the service URL for orchestration:
+
+```bash
+gcloud run services describe arivoli-auth-service \
+  --project=arivoli-academy --region=asia-south1 --format='value(status.url)'
+```
+
+### Recommended cloud deploy order
+
+Deploy domain services **before** orchestration:
+
+1. **Auth** (this service)
+2. User
+3. Ecommerce
+4. Orchestration — set `AUTH_SERVICE_URL`, `USER_SERVICE_URL`, `ECOMMERCE_SERVICE_URL` to Cloud Run HTTPS origins
+
+### Other clouds
+
+| Profile | Database |
+|---------|----------|
+| `aws` | AWS RDS PostgreSQL — set `DB_HOST`, `DB_PORT`, credentials |
+| `azure` | Azure Database for PostgreSQL — SSL via `sslmode=require` |
+
+---
 
 ## License
 

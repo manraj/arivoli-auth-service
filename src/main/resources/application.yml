@@ -8,16 +8,12 @@ spring:
   application:
     name: arivoli-auth-service
   profiles:
-    default: local
+    default: h2
   autoconfigure:
     exclude:
       - org.springframework.boot.autoconfigure.security.servlet.UserDetailsServiceAutoConfiguration
   lifecycle:
     timeout-per-shutdown-phase: 30s
-  datasource:
-    driver-class-name: com.mysql.cj.jdbc.Driver
-    username: ${DB_USERNAME}
-    password: ${DB_PASSWORD}
   jpa:
     hibernate:
       ddl-auto: validate
@@ -57,7 +53,7 @@ auth:
   jwt:
     issuer: arivoli-academy
     secret: ${AUTH_JWT_SECRET:change-this-secret-key-must-be-at-least-256-bits-long}
-    access-token-minutes: ${AUTH_JWT_ACCESS_TOKEN_MINUTES:30}
+    access-token-minutes: ${AUTH_JWT_ACCESS_TOKEN_MINUTES:120}
     refresh-token-days: ${AUTH_JWT_REFRESH_TOKEN_DAYS:7}
 
 maan:

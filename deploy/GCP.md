@@ -14,27 +14,23 @@ Health: `GET /api/auth/actuator/health`
 
 - GCP project: `arivoli-academy`
 - Region: `asia-south1`
-- Cloud SQL: `arivoli-academy:asia-south1:arivoli-academy-db` (same instance as academy-user-service)
-- MySQL user `academy_user` (same user / password secret as academy-user-service)
+- Cloud SQL **PostgreSQL**: `arivoli-academy:asia-south1:arivoli-academy-db`
+- PostgreSQL user `academy_user` (same user / password secret as other services)
 - Artifact Registry: `arivoli-services`
 - Database `arivoli_auth_db` created on that instance
 
 ## 1. Create database (reuse existing user)
 
 ```sql
-CREATE DATABASE IF NOT EXISTS arivoli_auth_db
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE arivoli_auth_db;
 
--- Reuse academy_user from academy-user-service (same password)
-GRANT ALL PRIVILEGES ON arivoli_auth_db.* TO 'academy_user'@'%';
-FLUSH PRIVILEGES;
+GRANT ALL PRIVILEGES ON DATABASE arivoli_auth_db TO academy_user;
 ```
 
 Secrets (reuse existing; create JWT only if missing):
 
 ```bash
-# Already used by academy-user-service:
+# Already used by other services:
 # --set-secrets=DB_PASSWORD=academy-db-password:latest
 
 echo -n "your-shared-jwt-secret-at-least-32-chars" | gcloud secrets create arivoli-jwt-secret --data-file=-
@@ -117,3 +113,4 @@ gcloud projects add-iam-policy-binding arivoli-academy \
 
 - Prefer exposing only **orchestration** to browsers. Auth can later use `--ingress=internal` once orchestration can reach it.
 - Feign base URL is the Cloud Run origin only — no `/api/auth` suffix.
+- JDBC uses the PostgreSQL Cloud SQL socket factory (`postgres-socket-factory`).

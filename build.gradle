@@ -29,9 +29,13 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
     implementation 'org.flywaydb:flyway-core'
 
-    runtimeOnly 'com.mysql:mysql-connector-j'
-    runtimeOnly 'org.flywaydb:flyway-mysql'
-    runtimeOnly 'com.google.cloud.sql:mysql-socket-factory-connector-j-8:1.20.1'
+    // Local/default: H2
+    runtimeOnly 'com.h2database:h2'
+
+    // PostgreSQL (local / docker / gcp) — no MySQL
+    runtimeOnly 'org.postgresql:postgresql'
+    runtimeOnly 'org.flywaydb:flyway-database-postgresql'
+    runtimeOnly 'com.google.cloud.sql:postgres-socket-factory:1.20.1'
 
     implementation 'io.jsonwebtoken:jjwt-api:0.12.6'
     runtimeOnly 'io.jsonwebtoken:jjwt-impl:0.12.6'
@@ -83,9 +87,11 @@ bootRun {
         }
     }
 
-    environment 'SPRING_PROFILES_ACTIVE', System.getenv('SPRING_PROFILES_ACTIVE') ?: 'local'
+    // Default to H2 for zero-setup local smoke tests
+    environment 'SPRING_PROFILES_ACTIVE', System.getenv('SPRING_PROFILES_ACTIVE') ?: 'h2'
     if (!System.getenv('ARIVOLI_SECRETS_FILE')) {
         environment 'ARIVOLI_SECRETS_FILE', machineLocalSecretsFile
     }
+    loadEnvFile(file('env/env.h2.dev'))
     loadEnvFile(file('env/env.local.dev'))
 }
