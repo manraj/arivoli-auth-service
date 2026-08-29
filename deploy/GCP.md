@@ -14,7 +14,7 @@ Health: `GET /api/auth/actuator/health`
 
 - GCP project: `arivoli-academy`
 - Region: `asia-south1`
-- Cloud SQL **PostgreSQL**: `arivoli-academy:asia-south1:arivoli-academy-db`
+- Cloud SQL **PostgreSQL**: `arivoli-academy:asia-south1:arivoli-postgres-prod`
 - PostgreSQL user `academy_user` (same user / password secret as other services)
 - Artifact Registry: `arivoli-services`
 - Database `arivoli_auth_db` created on that instance
@@ -64,7 +64,7 @@ gcloud run deploy arivoli-auth-service \
   --region=asia-south1 \
   --platform=managed \
   --image=asia-south1-docker.pkg.dev/arivoli-academy/arivoli-services/arivoli-auth-service:latest \
-  --add-cloudsql-instances=arivoli-academy:asia-south1:arivoli-academy-db \
+  --add-cloudsql-instances=arivoli-academy:asia-south1:arivoli-postgres-prod \
   --env-vars-file=env/env.gcp.prod.yaml \
   --set-secrets=DB_PASSWORD=academy-db-password:latest,AUTH_JWT_SECRET=arivoli-jwt-secret:latest \
   --allow-unauthenticated \

@@ -213,7 +213,7 @@ gcloud run deploy arivoli-auth-service \
   --project=arivoli-academy \
   --region=asia-south1 \
   --image=asia-south1-docker.pkg.dev/arivoli-academy/arivoli-services/arivoli-auth-service:latest \
-  --add-cloudsql-instances=arivoli-academy:asia-south1:arivoli-academy-db \
+  --add-cloudsql-instances=arivoli-academy:asia-south1:arivoli-postgres-prod \
   --env-vars-file=env/env.gcp.prod.yaml \
   --set-secrets=DB_PASSWORD=academy-db-password:latest,AUTH_JWT_SECRET=arivoli-jwt-secret:latest \
   --allow-unauthenticated \
