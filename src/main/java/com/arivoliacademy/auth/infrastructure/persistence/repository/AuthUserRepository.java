@@ -6,9 +6,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Optional;
-import java.util.UUID;
 
-public interface AuthUserRepository extends MaanRepository<AuthUserEntity, UUID> {
+public interface AuthUserRepository extends MaanRepository<AuthUserEntity, String> {
 
     Optional<AuthUserEntity> findByEmail(String email);
 

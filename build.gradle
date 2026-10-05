@@ -14,6 +14,7 @@ java {
 }
 
 repositories {
+    mavenLocal()
     mavenCentral()
 }
 
@@ -21,7 +22,7 @@ dependencies {
     implementation 'com.arivoliacademy:arivoli-maan-core:0.1.0'
     implementation 'com.arivoliacademy:arivoli-maan-web:0.1.0'
     implementation 'com.arivoliacademy:arivoli-maan-data:0.1.0'
-    implementation 'com.arivoliacademy:arivoli-maan-security:0.1.0'
+    implementation 'com.arivoliacademy:arivoli-maan-security:0.2.2'
 
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.boot:spring-boot-starter-validation'

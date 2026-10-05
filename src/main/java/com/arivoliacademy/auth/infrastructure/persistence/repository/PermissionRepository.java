@@ -8,7 +8,6 @@ import org.springframework.data.repository.query.Param;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 
 public interface PermissionRepository extends MaanRepository<PermissionEntity, Long> {
 
@@ -28,9 +27,10 @@ public interface PermissionRepository extends MaanRepository<PermissionEntity, L
             WHERE p.id IN (
                 SELECT rp.permissionId FROM RolePermissionEntity rp
                 WHERE rp.roleId IN (
-                    SELECT ur.roleId FROM UserRoleEntity ur WHERE ur.userId = :userId
+                    SELECT ur.roleId FROM UserRoleEntity ur
+                    WHERE ur.userId = :userId AND ur.active = true
                 )
             ) AND p.active = true
             """)
-    List<PermissionEntity> findPermissionsByUserId(@Param("userId") UUID userId);
+    List<PermissionEntity> findActivePermissionsByUserId(@Param("userId") String userId);
 }

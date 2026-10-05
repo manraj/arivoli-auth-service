@@ -3,17 +3,22 @@ package com.arivoliacademy.auth.application;
 import com.arivoliacademy.auth.api.dto.request.LogoutRequest;
 import com.arivoliacademy.auth.api.dto.request.SigninRequest;
 import com.arivoliacademy.auth.api.dto.request.SignupRequest;
+import com.arivoliacademy.auth.api.dto.request.SwitchScopeRequest;
 import com.arivoliacademy.auth.api.dto.request.TokenRefreshRequest;
 import com.arivoliacademy.auth.api.dto.response.AuthTokenResponse;
 import com.arivoliacademy.auth.api.dto.response.AuthenticatedUserResponse;
+import com.arivoliacademy.auth.api.dto.response.ScopeResponse;
+import com.arivoliacademy.auth.api.dto.response.UserScopesResponse;
 import com.arivoliacademy.auth.api.mapper.AuthTokenMapper;
 import com.arivoliacademy.auth.api.mapper.AuthUserMapper;
 import com.arivoliacademy.auth.domain.AuthUserStatus;
+import com.arivoliacademy.auth.domain.UserIdGenerator;
 import com.arivoliacademy.auth.infrastructure.persistence.entity.AuthUserEntity;
 import com.arivoliacademy.auth.infrastructure.persistence.entity.RefreshTokenEntity;
 import com.arivoliacademy.auth.infrastructure.persistence.repository.AuthUserRepository;
 import com.arivoliacademy.maan.core.exception.BadRequestException;
 import com.arivoliacademy.maan.core.exception.ConflictException;
+import com.arivoliacademy.maan.core.exception.ForbiddenException;
 import com.arivoliacademy.maan.core.exception.ResourceNotFoundException;
 import com.arivoliacademy.maan.core.exception.UnauthorizedException;
 import com.arivoliacademy.maan.security.context.CurrentUserContext;
@@ -23,14 +28,13 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.LinkedHashSet;
-import java.util.Set;
-import java.util.UUID;
-import java.util.stream.Collectors;
+import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+
+    private static final int MAX_USER_ID_ATTEMPTS = 5;
 
     private final AuthUserRepository authUserRepository;
     private final PasswordService passwordService;
@@ -83,7 +87,36 @@ public class AuthService {
         validateActiveUser(user);
 
         tokenService.revokeRefreshToken(request.refreshToken());
-        return buildTokenResponse(user);
+        return buildTokenResponse(user, tokenService.scopeOf(refreshToken));
+    }
+
+    /**
+     * Moves the caller's session to another level. The level must sit at or below one of the caller's assignments;
+     * whether its tenant / organization / unit ids belong together is checked by the caller (orchestration), which
+     * owns the organization hierarchy lookup.
+     */
+    @Transactional
+    public AuthTokenResponse switchScope(SwitchScopeRequest request) {
+        AuthenticatedUser currentUser = CurrentUserContext.getRequiredUser();
+        String userId = currentUser.userId();
+        ActiveScope requested = ActiveScope.of(request.tenantId(), request.organizationId(), request.organizationUnitId());
+        if (!requested.isWellFormed()) {
+            throw new BadRequestException("An organization needs its tenant and a unit needs its organization");
+        }
+
+        RefreshTokenEntity refreshToken = tokenService.validateRefreshToken(request.refreshToken());
+        if (!userId.equals(refreshToken.getUserId())) {
+            throw new UnauthorizedException("Refresh token does not belong to the signed-in user");
+        }
+        AuthUserEntity user = authUserRepository.findById(userId)
+                .orElseThrow(() -> new ResourceNotFoundException("AuthUser", currentUser.userId()));
+        validateActiveUser(user);
+        if (!rolePermissionService.canEnter(userId, requested)) {
+            throw new ForbiddenException("You have no role at this level", "SCOPE_NOT_ALLOWED");
+        }
+
+        tokenService.revokeRefreshToken(request.refreshToken());
+        return buildTokenResponse(user, requested);
     }
 
     @Transactional
@@ -91,12 +124,33 @@ public class AuthService {
         tokenService.revokeRefreshToken(request.refreshToken());
     }
 
+    /** Identity and authorization for the scope carried by the caller's access token. */
     @Transactional(readOnly = true)
     public AuthenticatedUserResponse me() {
         AuthenticatedUser currentUser = CurrentUserContext.getRequiredUser();
-        AuthUserEntity user = authUserRepository.findById(UUID.fromString(currentUser.userId()))
+        AuthUserEntity user = authUserRepository.findById(currentUser.userId())
                 .orElseThrow(() -> new ResourceNotFoundException("AuthUser", currentUser.userId()));
-        return toUserResponse(user);
+        AuthorizationContext context = rolePermissionService.resolveAuthorizationContext(
+                user.getId(), scopeOf(currentUser));
+        return authUserMapper.toResponse(user, context);
+    }
+
+    @Transactional(readOnly = true)
+    public UserScopesResponse myScopes() {
+        AuthenticatedUser currentUser = CurrentUserContext.getRequiredUser();
+        AuthorizationContext context = rolePermissionService.resolveAuthorizationContext(
+                currentUser.userId(), scopeOf(currentUser));
+        List<UserScopesResponse.Assignment> assignments = context.assignments().stream()
+                .map(view -> UserScopesResponse.Assignment.builder()
+                        .assignmentId(view.assignmentId())
+                        .roleCode(view.roleCode())
+                        .scope(toScopeResponse(view.scope()))
+                        .build())
+                .toList();
+        return UserScopesResponse.builder()
+                .active(toScopeResponse(context.scope()))
+                .assignments(assignments)
+                .build();
     }
 
     @Transactional
@@ -109,6 +163,7 @@ public class AuthService {
             boolean emailVerified
     ) {
         AuthUserEntity user = AuthUserEntity.builder()
+                .id(newUserId())
                 .username(username.trim())
                 .email(email.trim().toLowerCase())
                 .passwordHash(passwordService.hashPassword(password))
@@ -120,15 +175,33 @@ public class AuthService {
         return authUserRepository.save(user);
     }
 
+    /** Tokens for the user's default scope. */
     public AuthTokenResponse buildTokenResponse(AuthUserEntity user) {
-        String accessToken = tokenService.generateAccessToken(user);
-        String refreshToken = tokenService.generateRefreshToken(user);
+        return buildTokenResponse(user, null);
+    }
+
+    /** Tokens for {@code requestedScope}, or the default scope when the user can no longer enter it. */
+    public AuthTokenResponse buildTokenResponse(AuthUserEntity user, ActiveScope requestedScope) {
+        AuthorizationContext context = rolePermissionService.resolveAuthorizationContext(user.getId(), requestedScope);
+        String accessToken = tokenService.generateAccessToken(user, context);
+        String refreshToken = tokenService.generateRefreshToken(user, context.scope());
         return authTokenMapper.toResponse(
                 accessToken,
                 refreshToken,
                 tokenService.getAccessTokenExpiresInSeconds(),
-                toUserResponse(user)
+                authUserMapper.toResponse(user, context)
         );
+    }
+
+    /** 60 random bits make a clash practically impossible; the check and the primary key cover the rest. */
+    private String newUserId() {
+        for (int attempt = 0; attempt < MAX_USER_ID_ATTEMPTS; attempt++) {
+            String candidate = UserIdGenerator.next();
+            if (!authUserRepository.existsById(candidate)) {
+                return candidate;
+            }
+        }
+        throw new IllegalStateException("Could not generate a unique user id");
     }
 
     private void validateUniqueUser(String username, String email) {
@@ -160,14 +233,16 @@ public class AuthService {
         return trimmed;
     }
 
-    private AuthenticatedUserResponse toUserResponse(AuthUserEntity user) {
-        Set<String> roles = rolePermissionService.getRolesForUser(user.getId()).stream()
-                .map(role -> role.getCode())
-                .collect(Collectors.toCollection(LinkedHashSet::new));
-        Set<String> permissions = rolePermissionService.getPermissionsForUser(user.getId()).stream()
-                .map(permission -> permission.getCode())
-                .collect(Collectors.toCollection(LinkedHashSet::new));
+    private static ActiveScope scopeOf(AuthenticatedUser user) {
+        return ActiveScope.of(user.tenantId(), user.organizationId(), user.organizationUnitId());
+    }
 
-        return authUserMapper.toResponse(user, roles, permissions);
+    private static ScopeResponse toScopeResponse(ActiveScope scope) {
+        return ScopeResponse.builder()
+                .level(scope.level())
+                .tenantId(scope.tenantId())
+                .organizationId(scope.organizationId())
+                .organizationUnitId(scope.organizationUnitId())
+                .build();
     }
 }

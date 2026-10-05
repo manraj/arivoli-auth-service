@@ -13,7 +13,6 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.time.Instant;
-import java.util.UUID;
 
 @Entity
 @Table(name = "refresh_tokens")
@@ -29,7 +28,7 @@ public class RefreshTokenEntity {
     private Long id;
 
     @Column(name = "user_id", nullable = false, length = 36)
-    private UUID userId;
+    private String userId;
 
     @Column(name = "token_hash", nullable = false, unique = true, length = 128)
     private String tokenHash;
@@ -45,4 +44,13 @@ public class RefreshTokenEntity {
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+
+    @Column(name = "scope_tenant_id", length = 36)
+    private String scopeTenantId;
+
+    @Column(name = "scope_organization_id", length = 36)
+    private String scopeOrganizationId;
+
+    @Column(name = "scope_organization_unit_id", length = 36)
+    private String scopeOrganizationUnitId;
 }

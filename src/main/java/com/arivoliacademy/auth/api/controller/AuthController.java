@@ -4,10 +4,12 @@ import com.arivoliacademy.auth.api.dto.request.LogoutRequest;
 import com.arivoliacademy.auth.api.dto.request.SetupSuperAdminRequest;
 import com.arivoliacademy.auth.api.dto.request.SigninRequest;
 import com.arivoliacademy.auth.api.dto.request.SignupRequest;
+import com.arivoliacademy.auth.api.dto.request.SwitchScopeRequest;
 import com.arivoliacademy.auth.api.dto.request.TokenRefreshRequest;
 import com.arivoliacademy.auth.api.dto.response.AuthTokenResponse;
 import com.arivoliacademy.auth.api.dto.response.AuthenticatedUserResponse;
 import com.arivoliacademy.auth.api.dto.response.SetupRequiredResponse;
+import com.arivoliacademy.auth.api.dto.response.UserScopesResponse;
 import com.arivoliacademy.auth.application.AuthService;
 import com.arivoliacademy.auth.application.FirstSuperAdminService;
 import com.arivoliacademy.maan.core.api.ApiResponse;
@@ -53,6 +55,16 @@ public class AuthController {
     @GetMapping("/me")
     public ApiResponse<AuthenticatedUserResponse> me() {
         return ApiResponse.success(authService.me());
+    }
+
+    @GetMapping("/me/scopes")
+    public ApiResponse<UserScopesResponse> myScopes() {
+        return ApiResponse.success(authService.myScopes());
+    }
+
+    @PostMapping("/me/scope")
+    public ApiResponse<AuthTokenResponse> switchScope(@Valid @RequestBody SwitchScopeRequest request) {
+        return ApiResponse.success("Access level switched", authService.switchScope(request));
     }
 
     @GetMapping("/setup-required")
