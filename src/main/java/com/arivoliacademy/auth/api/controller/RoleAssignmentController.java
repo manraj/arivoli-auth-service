@@ -3,6 +3,7 @@ package com.arivoliacademy.auth.api.controller;
 import com.arivoliacademy.auth.api.dto.request.AssignRoleRequest;
 import com.arivoliacademy.auth.api.dto.response.RoleAssignmentResponse;
 import com.arivoliacademy.auth.application.RolePermissionService;
+import com.arivoliacademy.auth.application.ScopedUserService;
 import com.arivoliacademy.auth.infrastructure.persistence.entity.RoleEntity;
 import com.arivoliacademy.auth.infrastructure.persistence.entity.UserRoleEntity;
 import com.arivoliacademy.auth.infrastructure.persistence.repository.RoleRepository;
@@ -31,6 +32,7 @@ import java.util.List;
 public class RoleAssignmentController {
 
     private final RolePermissionService rolePermissionService;
+    private final ScopedUserService scopedUserService;
     private final RoleRepository roleRepository;
 
     @GetMapping
@@ -44,7 +46,7 @@ public class RoleAssignmentController {
             permissions = {"ROLE_VIEW"}
     )
     public ApiResponse<List<RoleAssignmentResponse>> list(@PathVariable String userId) {
-        List<RoleAssignmentResponse> items = rolePermissionService.listAssignments(userId).stream()
+        List<RoleAssignmentResponse> items = scopedUserService.visibleAssignments(userId).stream()
                 .map(this::toResponse)
                 .toList();
         return ApiResponse.success(items);

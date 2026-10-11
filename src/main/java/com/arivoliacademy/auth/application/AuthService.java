@@ -1,5 +1,6 @@
 package com.arivoliacademy.auth.application;
 
+import com.arivoliacademy.auth.api.dto.request.ChangePasswordRequest;
 import com.arivoliacademy.auth.api.dto.request.LogoutRequest;
 import com.arivoliacademy.auth.api.dto.request.SigninRequest;
 import com.arivoliacademy.auth.api.dto.request.SignupRequest;
@@ -34,6 +35,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AuthService {
 
+    public static final String PASSWORD_CHANGE_REQUIRED = "PASSWORD_CHANGE_REQUIRED";
+
     private static final int MAX_USER_ID_ATTEMPTS = 5;
 
     private final AuthUserRepository authUserRepository;
@@ -61,21 +64,23 @@ public class AuthService {
 
     @Transactional
     public AuthTokenResponse signin(SigninRequest request) {
-        String loginIdentifier = normalizeLoginIdentifier(request.usernameOrEmail());
-        AuthUserEntity user = authUserRepository.findByUsernameOrEmail(loginIdentifier)
-                .orElseThrow(() -> new UnauthorizedException("Invalid username/email or password"));
-
-        validateActiveUser(user);
-
-        if (!passwordService.matches(request.password(), user.getPasswordHash())) {
-            throw new UnauthorizedException("Invalid username/email or password");
+        AuthUserEntity user = authenticate(request.usernameOrEmail(), request.password());
+        if (user.isPasswordChangeRequired()) {
+            throw new ForbiddenException("Set a new password to finish signing in", PASSWORD_CHANGE_REQUIRED);
         }
+        return completeSignin(user);
+    }
 
-        user.setLastLoginAt(Instant.now());
-        user.setFirstLogin(false);
-        authUserRepository.save(user);
-
-        return buildTokenResponse(user);
+    /** Replaces the password using the current one, then signs the user in; this is how a temporary password is retired. */
+    @Transactional
+    public AuthTokenResponse changePassword(ChangePasswordRequest request) {
+        AuthUserEntity user = authenticate(request.usernameOrEmail(), request.currentPassword());
+        if (request.newPassword().equals(request.currentPassword())) {
+            throw new BadRequestException("Choose a new password that differs from the current one");
+        }
+        user.setPasswordHash(passwordService.hashPassword(request.newPassword()));
+        user.setPasswordChangeRequired(false);
+        return completeSignin(user);
     }
 
     @Transactional
@@ -204,7 +209,27 @@ public class AuthService {
         throw new IllegalStateException("Could not generate a unique user id");
     }
 
-    private void validateUniqueUser(String username, String email) {
+    private AuthUserEntity authenticate(String usernameOrEmail, String password) {
+        String loginIdentifier = normalizeLoginIdentifier(usernameOrEmail);
+        AuthUserEntity user = authUserRepository.findByUsernameOrEmail(loginIdentifier)
+                .orElseThrow(() -> new UnauthorizedException("Invalid username/email or password"));
+
+        validateActiveUser(user);
+
+        if (!passwordService.matches(password, user.getPasswordHash())) {
+            throw new UnauthorizedException("Invalid username/email or password");
+        }
+        return user;
+    }
+
+    private AuthTokenResponse completeSignin(AuthUserEntity user) {
+        user.setLastLoginAt(Instant.now());
+        user.setFirstLogin(false);
+        authUserRepository.save(user);
+        return buildTokenResponse(user);
+    }
+
+    void validateUniqueUser(String username, String email) {
         if (authUserRepository.existsByUsername(username.trim())) {
             throw new ConflictException("Username is already taken");
         }
@@ -238,11 +263,6 @@ public class AuthService {
     }
 
     private static ScopeResponse toScopeResponse(ActiveScope scope) {
-        return ScopeResponse.builder()
-                .level(scope.level())
-                .tenantId(scope.tenantId())
-                .organizationId(scope.organizationId())
-                .organizationUnitId(scope.organizationUnitId())
-                .build();
+        return ScopeResponse.of(scope);
     }
 }

@@ -42,6 +42,7 @@ maan:
       - /actuator/info
       - /v1/signup
       - /v1/signin
+      - /v1/password/change
       - /v1/refresh
       - /v1/setup-required
       - /v1/setup-superadmin

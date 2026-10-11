@@ -1,5 +1,6 @@
 package com.arivoliacademy.auth.api.controller;
 
+import com.arivoliacademy.auth.api.dto.request.ChangePasswordRequest;
 import com.arivoliacademy.auth.api.dto.request.LogoutRequest;
 import com.arivoliacademy.auth.api.dto.request.SetupSuperAdminRequest;
 import com.arivoliacademy.auth.api.dto.request.SigninRequest;
@@ -39,6 +40,11 @@ public class AuthController {
     @PostMapping("/signin")
     public ApiResponse<AuthTokenResponse> signin(@Valid @RequestBody SigninRequest request) {
         return ApiResponse.success("Signed in successfully", authService.signin(request));
+    }
+
+    @PostMapping("/password/change")
+    public ApiResponse<AuthTokenResponse> changePassword(@Valid @RequestBody ChangePasswordRequest request) {
+        return ApiResponse.success("Password changed successfully", authService.changePassword(request));
     }
 
     @PostMapping("/refresh")

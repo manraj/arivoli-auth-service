@@ -56,8 +56,15 @@ public record ActiveScope(String tenantId, String organizationId, String organiz
                 && matches(assignment.organizationUnitId, organizationUnitId);
     }
 
-    private static boolean matches(String assignmentId, String scopeId) {
-        return assignmentId == null || assignmentId.equals(scopeId);
+    /** True when {@code other} is this scope or lies below it; admins see the users assigned there (D-9). */
+    public boolean contains(ActiveScope other) {
+        return matches(tenantId, other.tenantId)
+                && matches(organizationId, other.organizationId)
+                && matches(organizationUnitId, other.organizationUnitId);
+    }
+
+    private static boolean matches(String ancestorId, String id) {
+        return ancestorId == null || ancestorId.equals(id);
     }
 
     private static String trimToNull(String value) {

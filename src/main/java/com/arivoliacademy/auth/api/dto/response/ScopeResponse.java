@@ -1,5 +1,6 @@
 package com.arivoliacademy.auth.api.dto.response;
 
+import com.arivoliacademy.auth.application.ActiveScope;
 import com.arivoliacademy.auth.domain.ScopeLevel;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -17,4 +18,13 @@ public class ScopeResponse {
     private String tenantId;
     private String organizationId;
     private String organizationUnitId;
+
+    public static ScopeResponse of(ActiveScope scope) {
+        return ScopeResponse.builder()
+                .level(scope.level())
+                .tenantId(scope.tenantId())
+                .organizationId(scope.organizationId())
+                .organizationUnitId(scope.organizationUnitId())
+                .build();
+    }
 }

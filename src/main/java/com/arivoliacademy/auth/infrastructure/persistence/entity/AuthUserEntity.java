@@ -59,6 +59,9 @@ public class AuthUserEntity {
     @Column(name = "first_login", nullable = false)
     private boolean firstLogin;
 
+    @Column(name = "password_change_required", nullable = false)
+    private boolean passwordChangeRequired;
+
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 

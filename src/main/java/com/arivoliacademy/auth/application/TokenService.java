@@ -33,6 +33,10 @@ public class TokenService {
     private final AuthJwtProperties properties;
     private final RefreshTokenRepository refreshTokenRepository;
 
+    /**
+     * The token carries roles and the active scope only, which keeps it small enough for request headers. Services
+     * resolve permissions from the roles; the id lists are implied by the single active scope.
+     */
     public String generateAccessToken(AuthUserEntity user, AuthorizationContext context) {
         Instant now = Instant.now();
         Instant expiry = now.plusSeconds(properties.getAccessTokenMinutes() * 60);
@@ -44,7 +48,6 @@ public class TokenService {
                 .claim(JwtClaimsExtractor.CLAIM_EMAIL, user.getEmail())
                 .claim(JwtClaimsExtractor.CLAIM_DISPLAY_NAME, user.getDisplayName())
                 .claim(JwtClaimsExtractor.CLAIM_ROLES, new ArrayList<>(context.roles()))
-                .claim(JwtClaimsExtractor.CLAIM_PERMISSIONS, new ArrayList<>(context.permissions()))
                 .claim(CLAIM_SCOPE_LEVEL, context.scopeLevel().name())
                 .issuedAt(java.util.Date.from(now))
                 .expiration(java.util.Date.from(expiry));
@@ -55,14 +58,8 @@ public class TokenService {
         if (context.organizationId() != null) {
             builder.claim(JwtClaimsExtractor.CLAIM_ORGANIZATION_ID, context.organizationId());
         }
-        if (context.organizationIds() != null && !context.organizationIds().isEmpty()) {
-            builder.claim(JwtClaimsExtractor.CLAIM_ORGANIZATION_IDS, new ArrayList<>(context.organizationIds()));
-        }
         if (context.organizationUnitId() != null) {
             builder.claim(JwtClaimsExtractor.CLAIM_ORGANIZATION_UNIT_ID, context.organizationUnitId());
-        }
-        if (context.organizationUnitIds() != null && !context.organizationUnitIds().isEmpty()) {
-            builder.claim(JwtClaimsExtractor.CLAIM_ORGANIZATION_UNIT_IDS, new ArrayList<>(context.organizationUnitIds()));
         }
 
         return builder.signWith(signingKey()).compact();

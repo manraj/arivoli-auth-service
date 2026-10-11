@@ -4,12 +4,13 @@ import com.arivoliacademy.auth.domain.ScopeLevel;
 import com.arivoliacademy.auth.infrastructure.persistence.entity.PermissionEntity;
 import com.arivoliacademy.auth.infrastructure.persistence.entity.RoleEntity;
 import com.arivoliacademy.auth.infrastructure.persistence.entity.UserRoleEntity;
+import com.arivoliacademy.auth.infrastructure.persistence.repository.AuthUserRepository;
 import com.arivoliacademy.auth.infrastructure.persistence.repository.PermissionRepository;
+import com.arivoliacademy.auth.infrastructure.persistence.repository.RolePermissionRepository;
 import com.arivoliacademy.auth.infrastructure.persistence.repository.RoleRepository;
 import com.arivoliacademy.auth.infrastructure.persistence.repository.UserRoleRepository;
 import com.arivoliacademy.maan.core.exception.BadRequestException;
 import com.arivoliacademy.maan.core.exception.ConflictException;
-import com.arivoliacademy.maan.core.exception.ForbiddenException;
 import com.arivoliacademy.maan.core.exception.ResourceNotFoundException;
 import com.arivoliacademy.maan.security.model.AuthenticatedUser;
 import com.arivoliacademy.maan.security.role.PlatformRoles;
@@ -22,8 +23,10 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -33,7 +36,10 @@ public class RolePermissionService {
 
     private final RoleRepository roleRepository;
     private final PermissionRepository permissionRepository;
+    private final RolePermissionRepository rolePermissionRepository;
     private final UserRoleRepository userRoleRepository;
+    private final AuthUserRepository authUserRepository;
+    private final RoleGrantPolicy roleGrantPolicy;
 
     /** Context for the user's default scope (see {@link #defaultScope}). */
     @Transactional(readOnly = true)
@@ -141,6 +147,23 @@ public class RolePermissionService {
     private record ActiveAssignment(AuthorizationContext.ScopedRoleView view, Long roleId) {
     }
 
+    /** Permission codes of every active role, sorted, for services that resolve permissions from token roles. */
+    @Transactional(readOnly = true)
+    public Map<String, List<String>> rolePermissionMap() {
+        return rolePermissionRepository.findActiveRolePermissionCodes().stream()
+                .collect(Collectors.groupingBy(
+                        RolePermissionRepository.RolePermissionCode::getRoleCode,
+                        TreeMap::new,
+                        Collectors.mapping(
+                                RolePermissionRepository.RolePermissionCode::getPermissionCode,
+                                Collectors.collectingAndThen(
+                                        Collectors.toCollection(TreeSet::new),
+                                        List::copyOf
+                                )
+                        )
+                ));
+    }
+
     @Transactional(readOnly = true)
     public List<RoleEntity> getRolesForUser(String userId) {
         return roleRepository.findActiveRolesByUserId(userId);
@@ -172,19 +195,29 @@ public class RolePermissionService {
     ) {
         RoleEntity role = roleRepository.findByCode(roleCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Role", roleCode));
+        if (!authUserRepository.existsById(targetUserId)) {
+            throw new ResourceNotFoundException("AuthUser", targetUserId);
+        }
 
         validateScopeForRole(roleCode, tenantId, organizationId, organizationUnitId);
         if (actor != null) {
-            validatePrivilegeEscalation(actor, roleCode, tenantId, organizationId, organizationUnitId);
+            roleGrantPolicy.requireCanManage(
+                    actor, targetUserId, roleCode, ActiveScope.of(tenantId, organizationId, organizationUnitId));
         }
 
         String tenantKey = blankToEmpty(tenantId);
         String orgKey = blankToEmpty(organizationId);
         String unitKey = blankToEmpty(organizationUnitId);
-        if (userRoleRepository.existsByUserIdAndRoleIdAndTenantIdAndOrganizationIdAndOrganizationUnitId(
-                targetUserId, role.getId(), tenantKey, orgKey, unitKey
-        )) {
-            throw new ConflictException("Role assignment already exists for this scope");
+        Optional<UserRoleEntity> existing = userRoleRepository
+                .findByUserIdAndRoleIdAndTenantIdAndOrganizationIdAndOrganizationUnitId(
+                        targetUserId, role.getId(), tenantKey, orgKey, unitKey);
+        if (existing.isPresent()) {
+            UserRoleEntity assignment = existing.get();
+            if (assignment.isActive()) {
+                throw new ConflictException("Role assignment already exists for this scope");
+            }
+            assignment.setActive(true);
+            return userRoleRepository.save(assignment);
         }
 
         UserRoleEntity entity = UserRoleEntity.builder()
@@ -205,21 +238,13 @@ public class RolePermissionService {
         RoleEntity role = roleRepository.findById(assignment.getRoleId())
                 .orElseThrow(() -> new ResourceNotFoundException("Role", String.valueOf(assignment.getRoleId())));
         if (actor != null) {
-            validatePrivilegeEscalation(
-                    actor,
-                    role.getCode(),
+            roleGrantPolicy.requireCanManage(actor, targetUserId, role.getCode(), ActiveScope.of(
                     assignment.scopedTenantId(),
                     assignment.scopedOrganizationId(),
-                    assignment.scopedOrganizationUnitId()
-            );
+                    assignment.scopedOrganizationUnitId()));
         }
         assignment.setActive(false);
         userRoleRepository.save(assignment);
-    }
-
-    @Transactional(readOnly = true)
-    public List<UserRoleEntity> listAssignments(String userId) {
-        return userRoleRepository.findByUserId(userId);
     }
 
     private void validateScopeForRole(
@@ -264,67 +289,6 @@ public class RolePermissionService {
         if (StringUtils.hasText(organizationUnitId) && !StringUtils.hasText(organizationId)) {
             throw new BadRequestException("organizationUnitId requires organizationId");
         }
-    }
-
-    private void validatePrivilegeEscalation(
-            AuthenticatedUser actor,
-            String roleCode,
-            String tenantId,
-            String organizationId,
-            String organizationUnitId
-    ) {
-        if (actor.hasRole(PlatformRoles.SUPER_ADMIN)) {
-            return;
-        }
-        if (PlatformRoles.SUPER_ADMIN.equals(roleCode)) {
-            throw new ForbiddenException("Only SUPER_ADMIN can assign SUPER_ADMIN");
-        }
-        if (actor.hasRole(PlatformRoles.TENANT_ADMIN)) {
-            if (!StringUtils.hasText(actor.tenantId()) || !actor.tenantId().equals(tenantId)) {
-                throw new ForbiddenException("Cannot assign roles outside your tenant");
-            }
-            return;
-        }
-        if (actor.hasRole(PlatformRoles.ORG_ADMIN)) {
-            if (Set.of(PlatformRoles.SUPER_ADMIN, PlatformRoles.TENANT_ADMIN, PlatformRoles.ORG_ADMIN).contains(roleCode)) {
-                throw new ForbiddenException("ORG_ADMIN cannot assign " + roleCode);
-            }
-            if (!StringUtils.hasText(actor.tenantId()) || !actor.tenantId().equals(tenantId)) {
-                throw new ForbiddenException("Cannot assign roles outside your tenant");
-            }
-            if (StringUtils.hasText(organizationId)
-                    && !Objects.equals(actor.organizationId(), organizationId)
-                    && (actor.organizationIds() == null || !actor.organizationIds().contains(organizationId))) {
-                throw new ForbiddenException("Cannot assign roles outside your organization");
-            }
-            return;
-        }
-        if (actor.hasRole(PlatformRoles.ORG_UNIT_ADMIN)) {
-            Set<String> forbidden = Set.of(
-                    PlatformRoles.SUPER_ADMIN,
-                    PlatformRoles.TENANT_ADMIN,
-                    PlatformRoles.ORG_ADMIN,
-                    PlatformRoles.ORG_UNIT_ADMIN
-            );
-            if (forbidden.contains(roleCode)) {
-                throw new ForbiddenException("ORG_UNIT_ADMIN cannot assign " + roleCode);
-            }
-            if (!StringUtils.hasText(actor.tenantId()) || !actor.tenantId().equals(tenantId)) {
-                throw new ForbiddenException("Cannot assign roles outside your tenant");
-            }
-            if (StringUtils.hasText(organizationId)
-                    && !Objects.equals(actor.organizationId(), organizationId)
-                    && (actor.organizationIds() == null || !actor.organizationIds().contains(organizationId))) {
-                throw new ForbiddenException("Cannot assign roles outside your organization");
-            }
-            if (StringUtils.hasText(organizationUnitId)
-                    && !Objects.equals(actor.organizationUnitId(), organizationUnitId)
-                    && (actor.organizationUnitIds() == null || !actor.organizationUnitIds().contains(organizationUnitId))) {
-                throw new ForbiddenException("Cannot assign roles outside your organization unit");
-            }
-            return;
-        }
-        throw new ForbiddenException("Not allowed to assign roles");
     }
 
     private static String blankToEmpty(String value) {
